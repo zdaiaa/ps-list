@@ -96,6 +96,63 @@ const resolveExecutablePath = (operatingSystemPlatform, processId, commandLine) 
 	return extractExecutablePath(commandLine);
 };
 
+const stripCommandPrefix = (commandLine, commandPrefix) => {
+	if (!commandPrefix) {
+		return undefined;
+	}
+
+	if (commandLine === commandPrefix) {
+		return '';
+	}
+
+	if (commandLine.startsWith(`${commandPrefix} `)) {
+		return commandLine.slice(commandPrefix.length).trimStart();
+	}
+
+	const quotedCommandPrefix = `"${commandPrefix}"`;
+	if (commandLine === quotedCommandPrefix) {
+		return '';
+	}
+
+	if (commandLine.startsWith(`${quotedCommandPrefix} `)) {
+		return commandLine.slice(quotedCommandPrefix.length).trimStart();
+	}
+
+	return undefined;
+};
+
+const extractProcessArguments = (commandLine, executablePath, commandName) => {
+	const trimmedCommandLine = commandLine.trim();
+	if (!trimmedCommandLine) {
+		return '';
+	}
+
+	const commandPrefixes = [...new Set([
+		executablePath,
+		executablePath && path.basename(executablePath),
+		commandName,
+	].filter(Boolean))].sort((a, b) => b.length - a.length);
+
+	for (const commandPrefix of commandPrefixes) {
+		const processArguments = stripCommandPrefix(trimmedCommandLine, commandPrefix);
+		if (processArguments !== undefined) {
+			return processArguments;
+		}
+	}
+
+	const quotedCommandMatch = trimmedCommandLine.match(/^"[^"]+"\s*(.*)$/);
+	if (quotedCommandMatch) {
+		return quotedCommandMatch[1].trim();
+	}
+
+	const firstWhitespaceIndex = trimmedCommandLine.search(/\s/);
+	if (firstWhitespaceIndex === -1) {
+		return '';
+	}
+
+	return trimmedCommandLine.slice(firstWhitespaceIndex + 1).trim();
+};
+
 // Parse and validate numeric field with fallback
 const parseNumericField = (fieldValue, parserFunction = Number.parseInt, defaultValue = 0) => {
 	if (!fieldValue) {
@@ -130,6 +187,7 @@ const parseProcessFields = ({processId, parentProcessId, userId, cpuUsage, memor
 
 	// Derive process name: prefer basename of path, fallback to command name
 	const derivedProcessName = resolvedExecutablePath ? path.basename(resolvedExecutablePath) : (commandName || '');
+	const processArguments = extractProcessArguments(command || '', resolvedExecutablePath, commandName || '');
 
 	return {
 		pid: parsedProcessId,
@@ -141,6 +199,7 @@ const parseProcessFields = ({processId, parentProcessId, userId, cpuUsage, memor
 		path: resolvedExecutablePath,
 		startTime: makeStartTime(startTimeString),
 		cmd: command || '',
+		args: processArguments,
 	};
 };
 
